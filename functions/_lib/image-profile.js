@@ -1,3 +1,5 @@
+import { MAX_REFERENCE_BYTES, MAX_REFERENCE_IMAGES, MAX_REFERENCE_TOTAL_BYTES, REFERENCE_TYPES } from "../../public/reference-limits.js";
+
 export const IMAGE2_MODEL = "gpt-image-2";
 export const IMAGE26_MODEL = "gpt-image-2.6";
 
@@ -41,12 +43,17 @@ export function parseImageSettings(form, model) {
   }
   if (!profile.qualities.includes(quality)) throw invalid("当前模型不支持所选生成质量。");
   if (!profile.formats.includes(outputFormat)) throw invalid("不支持所选下载格式。");
-  const image = form.get("image");
-  const reference = typeof image === "object" && image?.size > 0 ? image : null;
-  if (reference && (reference.size > 20 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(reference.type))) {
-    throw invalid("参考图须为 PNG、JPEG 或 WebP，且不超过 20 MB。");
+  const references = form.getAll("image");
+  if (references.length > MAX_REFERENCE_IMAGES) throw invalid(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图。`);
+  for (const file of references) {
+    if (typeof file === "string" || !REFERENCE_TYPES.has(file.type)) throw invalid("参考图仅支持 PNG、JPEG 或 WebP。");
+    if (!file.size) throw invalid("参考图不能为空。");
+    if (file.size > MAX_REFERENCE_BYTES) throw invalid("单张参考图不能超过 20 MB。");
   }
-  return { model, prompt, size, quality, outputFormat, image: reference };
+  if (references.reduce((bytes, file) => bytes + file.size, 0) > MAX_REFERENCE_TOTAL_BYTES) {
+    throw Object.assign(new Error("上传副本合计不能超过 24 MB，请压缩后再试。"), { status: 413 });
+  }
+  return { model, prompt, size, quality, outputFormat, references };
 }
 
 function validCustomSize(size, limits) {

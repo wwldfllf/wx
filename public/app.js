@@ -1,12 +1,13 @@
 import { exportImage } from "./image-export.js?v=20261123-image26";
 import { createGlassMenu } from "./glass-menu.js?v=20261128-readable-menus";
 import { resolutionPresets } from "./image-dimensions.js?v=20261123-studio-editorial";
+import { MAX_REFERENCE_IMAGES, MAX_REFERENCE_BYTES, MAX_REFERENCE_TOTAL_BYTES, REFERENCE_TYPES } from "./reference-limits.js?v=20261201-multi-reference";
+import { prepareReferenceFiles, referenceBytes } from "./reference-images.js?v=20261201-multi-reference";
 
 const GENERATION_TIMEOUT_MS = 630000;
 const DEFAULT_SERVER_TIMEOUT_MS = 600000;
 const CAPABILITY_TIMEOUT_MS = 30000;
-const MAX_REFERENCE_BYTES = 20 * 1024 * 1024;
-const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
 const ENTER_TRANSITION_MS = 420;
 const RETURN_TRANSITION_MS = 360;
 const PLATFORM_TRANSITION_MS = 900;
@@ -68,8 +69,7 @@ const FORMAT_LABELS = {
 const state = {
   backendReady: false,
   capabilities: null,
-  selectedImage: null,
-  referenceObjectUrl: null,
+  references: [],
   lastResult: null,
   generationController: null,
   generationStartedAt: 0,
@@ -124,11 +124,12 @@ const elements = {
   qualityHint: document.querySelector("#qualityHint"),
   imageInput: document.querySelector("#imageInput"),
   uploadZone: document.querySelector("#uploadZone"),
-  clearImageButton: document.querySelector("#clearImageButton"),
   referencePreview: document.querySelector("#referencePreview"),
-  referenceImage: document.querySelector("#referenceImage"),
-  referenceName: document.querySelector("#referenceName"),
-  referenceMeta: document.querySelector("#referenceMeta"),
+  referenceCount: document.querySelector("#referenceCount"),
+  referenceAction: document.querySelector("#referenceAction"),
+  referenceError: document.querySelector("#referenceError"),
+  referenceDialog: document.querySelector("#referenceDialog"),
+  referenceDialogText: document.querySelector("#referenceDialogText"),
   modeLabel: document.querySelector("#modeLabel"),
   capabilitySource: document.querySelector("#capabilitySource"),
   statusPill: document.querySelector("#statusPill"),
@@ -331,11 +332,9 @@ function bindEvents() {
   elements.downloadButton.addEventListener("click", downloadImage);
 
   elements.imageInput.addEventListener("change", () => {
-    const file = elements.imageInput.files?.[0];
-    if (file) setReferenceImage(file);
+    addReferenceImages(Array.from(elements.imageInput.files || []));
+    elements.imageInput.value = "";
   });
-
-  elements.clearImageButton.addEventListener("click", clearReferenceImage);
 
   for (const eventName of ["dragenter", "dragover"]) {
     elements.uploadZone.addEventListener(eventName, (event) => {
@@ -352,17 +351,16 @@ function bindEvents() {
   }
 
   elements.uploadZone.addEventListener("drop", (event) => {
-    const file = event.dataTransfer?.files?.[0];
-    if (file) setReferenceImage(file);
+    addReferenceImages(Array.from(event.dataTransfer?.files || []));
   });
 
   document.addEventListener("paste", (event) => {
-    const image = Array.from(event.clipboardData?.files || []).find((file) =>
-      ACCEPTED_IMAGE_TYPES.has(file.type)
-    );
-    if (!image) return;
-    if (state.activePlatform === "video") setVideoReferenceImage(image);
-    else setReferenceImage(image);
+    if (!document.body.classList.contains("studio-active")) return;
+    const images = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith("image/"));
+    if (!images.length) return;
+    event.preventDefault();
+    if (state.activePlatform === "video") setVideoReferenceImage(images[0]);
+    else addReferenceImages(images);
   });
 
   elements.form.addEventListener("submit", async (event) => {
@@ -896,41 +894,73 @@ function updatePromptCount() {
   elements.promptCount.textContent = `${elements.prompt.value.length} / 8000`;
 }
 
-function setReferenceImage(file) {
-  if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-    showMessage("参考图仅支持 PNG、JPEG 或 WebP。", "error");
-    return;
-  }
-
-  if (file.size > MAX_REFERENCE_BYTES) {
-    showMessage("参考图不能超过 20 MB。", "error");
-    return;
-  }
-
-  state.selectedImage = file;
-  if (state.referenceObjectUrl) URL.revokeObjectURL(state.referenceObjectUrl);
-  state.referenceObjectUrl = URL.createObjectURL(file);
-
-  elements.referenceImage.src = state.referenceObjectUrl;
-  elements.referenceName.textContent = file.name || "pasted-image.png";
-  elements.referenceMeta.textContent = `${formatBytes(file.size)} · 图加文模式`;
-  elements.referencePreview.hidden = false;
-  elements.uploadZone.hidden = true;
-  elements.modeLabel.textContent = "图加文";
-  hideMessage();
+function setReferenceError(message = "") {
+  elements.referenceError.textContent = message;
+  elements.referenceError.hidden = !message;
 }
 
-function clearReferenceImage() {
-  state.selectedImage = null;
-  elements.imageInput.value = "";
-  elements.referencePreview.hidden = true;
-  elements.uploadZone.hidden = false;
-  elements.modeLabel.textContent = "文生图";
-
-  if (state.referenceObjectUrl) {
-    URL.revokeObjectURL(state.referenceObjectUrl);
-    state.referenceObjectUrl = null;
+function addReferenceImages(files) {
+  if (!files.length) return;
+  if (state.references.length + files.length > MAX_REFERENCE_IMAGES) {
+    setReferenceError(`最多添加 ${MAX_REFERENCE_IMAGES} 张参考图，请减少这次选择的张数。`);
+    return;
   }
+  for (const file of files) {
+    const label = `「${file.name || "参考图"}」`;
+    if (!REFERENCE_TYPES.has(file.type)) {
+      setReferenceError(`${label}不是 PNG、JPEG 或 WebP 图片。`);
+      return;
+    }
+    if (!file.size || file.size > MAX_REFERENCE_BYTES) {
+      setReferenceError(file.size ? `${label}超过单张 20 MB。` : `${label}是空文件。`);
+      return;
+    }
+  }
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const item = document.createElement("li");
+    const name = file.name || "参考图";
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = name;
+    image.title = name;
+    image.loading = "lazy";
+    image.decoding = "async";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `移除 ${name}`);
+    remove.title = `移除 ${name}`;
+    const entry = { file, url, item };
+    remove.addEventListener("click", () => removeReferenceImage(entry));
+    item.append(image, remove);
+    elements.referencePreview.append(item);
+    state.references.push(entry);
+  }
+  setReferenceError();
+  updateReferencesUI();
+}
+
+function removeReferenceImage(entry) {
+  const { item, url } = entry;
+  const focus = (item.nextElementSibling || item.previousElementSibling)?.querySelector("button");
+  state.references = state.references.filter(reference => reference !== entry);
+  item.remove();
+  URL.revokeObjectURL(url);
+  setReferenceError();
+  updateReferencesUI();
+  (focus || elements.imageInput).focus({ preventScroll: true });
+}
+
+function updateReferencesUI() {
+  const count = state.references.length;
+  const full = count >= MAX_REFERENCE_IMAGES;
+  elements.referencePreview.hidden = count === 0;
+  elements.referenceCount.textContent = `${count} / ${MAX_REFERENCE_IMAGES}`;
+  elements.referenceAction.textContent = full ? "已添加 10 张参考图" : (count ? "继续添加参考图" : "添加参考图");
+  elements.imageInput.disabled = full;
+  elements.uploadZone.classList.toggle("reference-full", full);
+  elements.modeLabel.textContent = count ? "图加文" : "文生图";
 }
 
 function updateVideoPromptCount() {
@@ -938,7 +968,7 @@ function updateVideoPromptCount() {
 }
 
 function setVideoReferenceImage(file) {
-  if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+  if (!REFERENCE_TYPES.has(file.type)) {
     showVideoMessage("首帧参考图仅支持 PNG、JPEG 或 WebP。", "error");
     return;
   }
@@ -1191,7 +1221,19 @@ function formatVideoError(status, message) {
   return detail || `视频生成失败（HTTP ${status || 500}）。`;
 }
 
+function confirmReferenceCompression(count) {
+  const dialog = elements.referenceDialog;
+  if (dialog.open) return Promise.resolve(false);
+  elements.referenceDialogText.textContent = `这 ${count} 张图合计超过 24 MB。可在浏览器内压缩上传副本，保留全部参考图。你的原图不会修改。`;
+  dialog.returnValue = "cancel";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "compress"), { once: true });
+    dialog.showModal();
+  });
+}
+
 async function generateImage() {
+  if (state.generationController) return;
   const prompt = elements.prompt.value.trim();
 
   if (!state.backendReady) {
@@ -1211,29 +1253,43 @@ async function generateImage() {
     elements.customWidth.focus();
     return;
   }
+  const files = state.references.map(({ file }) => file);
+  const needsCompression = referenceBytes(files) > MAX_REFERENCE_TOTAL_BYTES;
+  if (needsCompression && !(await confirmReferenceCompression(files.length))) return;
+
   setStageRatio(size);
-  state.generationController?.abort();
   const controller = new AbortController();
   state.generationController = controller;
-  state.generationStartedAt = Date.now();
   state.serverTimeoutMs = DEFAULT_SERVER_TIMEOUT_MS;
-
-  const timeoutId = window.setTimeout(() => controller.abort(), GENERATION_TIMEOUT_MS);
   const formData = new FormData();
   formData.append("prompt", prompt);
   formData.append("model", elements.model.value);
   formData.append("size", size);
   formData.append("quality", elements.quality.value);
   formData.append("output_format", elements.outputFormat.value);
-  if (state.selectedImage) {
-    formData.append("image", state.selectedImage, state.selectedImage.name || "reference.png");
-  }
 
   setLoading(true);
   hideMessage();
-  startProgressTimer();
-
+  setReferenceError();
+  let timeoutId;
   try {
+    if (needsCompression) {
+      elements.loadingTitle.textContent = "正在准备参考图";
+      elements.loadingMeta.textContent = "正在浏览器内压缩副本";
+      elements.progressBar.style.width = "2%";
+    }
+    let prepared;
+    try {
+      prepared = await prepareReferenceFiles(files);
+    } catch (error) {
+      setReferenceError(error.message);
+      if (state.activePlatform === "image") setStatus("ready", "图片服务已连接");
+      return;
+    }
+    for (const file of prepared) formData.append("image", file, file.name || "reference.png");
+    state.generationStartedAt = Date.now();
+    timeoutId = window.setTimeout(() => controller.abort(), GENERATION_TIMEOUT_MS);
+    startProgressTimer();
     const result = await generateWithStream(formData, controller.signal);
     const elapsedMs = Date.now() - state.generationStartedAt;
     showResult(result, elapsedMs);

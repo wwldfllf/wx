@@ -20,9 +20,12 @@ test("image release preserves parameters and preview formats, and keeps video cl
     const request = new Request(address(upstream) + req.url, {
       method: req.method, headers: req.headers, body: req, duplex: "half"
     });
-    const body = req.url.endsWith("/edits")
-      ? Object.fromEntries(await request.formData()) : await request.json();
-    captured.push({ path: req.url, body, authorization: req.headers.authorization });
+    const multipart = req.url.endsWith("/edits") ? await request.formData() : null;
+    const body = multipart ? Object.fromEntries(multipart) : await request.json();
+    const files = await Promise.all((multipart?.getAll("image[]") || []).map(async (file) => ({
+      name: file.name, type: file.type, content: Buffer.from(await file.arrayBuffer()).toString("base64")
+    })));
+    captured.push({ path: req.url, body, files, authorization: req.headers.authorization });
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ data: [{ b64_json: fixture }] }));
   });
@@ -66,15 +69,46 @@ test("image release preserves parameters and preview formats, and keeps video cl
     assert.equal(captured[0].path, "/v1/images/generations");
     assert.equal(captured[0].authorization, "Bearer local-test-token");
     for (const [key, val] of Object.entries(chosen)) assert.equal(captured[0].body[key], val);
-    const image = new File([Buffer.from(fixture, "base64")], "reference.png", { type: "image/png" });
-    const edited = await fetch(base + "/api/generate-stream", { method: "POST", body: form({ ...chosen, image }) });
-    assert.equal(edited.status, 200);
-    const events = (await edited.text()).trim().split("\n").map(JSON.parse);
-    assert.equal(events.at(-1).type, "done");
-    assert.equal(events.at(-1).result.mode, "image");
-    assert.equal(captured[1].path, "/v1/images/edits");
-    assert.equal(captured[1].body["image[]"].name, "reference.png");
-    for (const [key, val] of Object.entries(chosen)) assert.equal(captured[1].body[key], val);
+    const references = Array.from({ length: 10 }, (_, index) => new File(
+      [Buffer.from(fixture, "base64"), Uint8Array.of(index)], `${index + 1}.png`, { type: "image/png" }
+    ));
+    const withReferences = (files) => {
+      const payload = form(chosen);
+      for (const file of files) payload.append("image", file);
+      return payload;
+    };
+    for (const path of ["/api/generate-stream", "/api/generate"]) {
+      const edited = await fetch(base + path, { method: "POST", body: withReferences(references) });
+      assert.equal(edited.status, 200);
+      const result = path.endsWith("-stream")
+        ? (await edited.text()).trim().split("\n").map(JSON.parse).at(-1).result
+        : await edited.json();
+      assert.equal(result.mode, "image");
+      const request = captured.at(-1);
+      assert.equal(request.path, "/v1/images/edits");
+      assert.deepEqual(request.files, await Promise.all(references.map(async file => ({
+        name: file.name, type: file.type, content: Buffer.from(await file.arrayBuffer()).toString("base64")
+      }))));
+      for (const [key, val] of Object.entries(chosen)) assert.equal(request.body[key], val);
+    }
+    const mib = 1024 * 1024;
+    const paddedReference = (size) => new File([new Uint8Array(size)], "large.png", { type: "image/png" });
+    const single = await fetch(base + "/api/generate", { method: "POST", body: withReferences([paddedReference(20 * mib)]) });
+    assert.equal(single.status, 200);
+    assert.equal((await single.json()).mode, "image");
+    const requestCount = captured.length;
+    for (const [files, status, message] of [
+      [[...references, references[0]], 400, /10 张/],
+      [[paddedReference(20 * mib + 1)], 400, /20 MB/],
+      [[new File(["text"], "bad.gif", {type:"image/gif"})], 400, /PNG/],
+      [[new File([], "empty.png", {type:"image/png"})], 400, /空/],
+      [[paddedReference(13 * mib), paddedReference(12 * mib)], 413, /24 MB/]
+    ]) {
+      const invalid = await fetch(base + "/api/generate", { method: "POST", body: withReferences(files) });
+      assert.equal(invalid.status, status);
+      assert.match((await invalid.json()).error, message);
+    }
+    assert.equal(captured.length, requestCount, "Invalid references must not reach the gateway");
   } finally {
     Server.prototype.listen = originalListen;
     await Promise.all([studio, upstream].filter(Boolean).map((server) => new Promise((resolve) => server.close(resolve))));

@@ -1,6 +1,5 @@
 import "dotenv/config";
 import express from "express";
-import multer from "multer";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
@@ -15,44 +14,29 @@ const app = express();
 const staticDir = fileURLToPath(new URL("./public/", import.meta.url));
 const port = Number(process.env.PORT || 4173);
 const env = { ...process.env, IMAGE_API_TRANSPORT: "fetch" };
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { files: 1, fields: 10, fileSize: 20 * 1024 * 1024, fieldSize: 32768 }
-});
 
 app.disable("x-powered-by");
 app.get("/api/health", adapt(health));
 app.get("/api/capabilities", adapt(capabilities));
 app.use("/api/video", adapt(videoClosed));
-app.post("/api/generate", upload.single("image"), adapt(generate));
-app.post("/api/generate-stream", upload.single("image"), adapt(generateStream));
+app.post("/api/generate", adapt(generate));
+app.post("/api/generate-stream", adapt(generateStream));
 app.use(express.static(staticDir));
 app.use((req, res, next) => {
   if (req.method !== "GET" || req.path.startsWith("/api/") || !req.accepts("html")) return next();
   res.sendFile(path.join(staticDir, "index.html"));
 });
-app.use((error, _req, res, next) => {
-  if (res.headersSent) return next(error);
-  if (!(error instanceof multer.MulterError)) return next(error);
-  res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ error: "参考图或表单超出限制。" });
-});
-
 app.listen(port, () => console.log(`Image2 Studio is running at http://localhost:${port}`));
 
 function adapt(handler) {
   return async (req, res, next) => {
-    let body;
-    if (req.method === "POST") {
-      body = new FormData();
-      for (const [name, value] of Object.entries(req.body || {})) {
-        if (typeof value === "string") body.set(name, value);
-      }
-      if (req.file) {
-        body.set("image", new File([req.file.buffer], req.file.originalname, { type: req.file.mimetype }));
-      }
-    }
-    const request = new Request(`http://localhost${req.originalUrl}`, { method: req.method, body });
     try {
+      const options = { method: req.method, headers: req.headers };
+      if (req.method === "POST") {
+        options.body = Readable.toWeb(req);
+        options.duplex = "half";
+      }
+      const request = new Request(`http://localhost${req.originalUrl}`, options);
       const response = await handler({ request, env });
       res.status(response.status);
       for (const [name, value] of response.headers) res.setHeader(name, value);

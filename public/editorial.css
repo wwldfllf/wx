@@ -327,6 +327,24 @@
 .control-panel .upload-icon svg { width: 16px; height: 16px; }
 .control-panel :is(.upload-zone:hover, .upload-zone.dragging, .icon-button:hover) { border-color: var(--accent); background: var(--accent-soft); }
 .control-panel .upload-zone:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A compact contact sheet keeps up to ten inputs visible without a stack of rows. */
+.references :is(.field-label-row > label, #referenceCount, .upload-copy strong, .upload-copy span, .reference-error) { font-size: .875rem; }
+.references #referenceCount { color: var(--muted); font-variant-numeric: tabular-nums; }
+.references .reference-full { cursor: default; border-style: solid; background: var(--surface-muted); }
+.references .reference-full:hover { transform: none; border-color: var(--line-strong); }
+.reference-error { margin: 0; color: var(--danger); line-height: 1.45; overflow-wrap: anywhere; }
+.reference-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.reference-grid li { position: relative; min-width: 0; aspect-ratio: 1; border: 1px solid var(--sheet-edge); border-radius: 4px; background: var(--workbench-input); }
+.reference-grid img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 3px; }
+.reference-grid button { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-solid); color: var(--text); font-size: 1.25rem; line-height: 1; cursor: pointer; }
+.reference-grid button:hover { border-color: var(--accent); background: var(--accent-soft); }
+.reference-dialog { width: min(440px, calc(100% - 32px)); max-width: none; padding: 24px; border: 1px solid var(--sheet-edge); border-radius: 6px; background: var(--surface-solid); color: var(--text); box-shadow: var(--print-shadow); }
+.reference-dialog::backdrop { background: #20181099; }
+.reference-dialog h2 { margin: 0; font: 600 1.28rem/1.3 var(--atelier-display); }
+.reference-dialog p { margin: 12px 0 20px; color: var(--muted); font-size: .9375rem; line-height: 1.6; }
+.reference-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.reference-dialog-actions button { min-height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-muted); color: var(--text); font: inherit; cursor: pointer; }
+.reference-dialog-actions button[value="compress"] { border-color: var(--button-edge); background: var(--action); color: var(--on-action); }
 .settings-block { border-top: 1px solid var(--sheet-edge); padding-top: 11px; gap: 8px; }
 .model-setting { min-width: 0; max-width: 62%; color: var(--muted); text-align: right; font-size: .74rem; }
 .model-setting .glass-select-trigger,

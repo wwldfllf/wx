@@ -18,7 +18,7 @@
       })();
     </script>
     <link rel="stylesheet" href="/styles.css?v=20261127-studio-motion" />
-    <link rel="stylesheet" href="/editorial.css?v=20261128-readable-menus" />
+    <link rel="stylesheet" href="/editorial.css?v=20261201-multi-reference" />
   </head>
   <body class="welcome-active">
     <div class="welcome-experience" id="welcomeExperience">
@@ -366,44 +366,21 @@
               <span class="prompt-count" id="promptCount">0 / 8000</span>
             </div>
 
-            <div class="reference-block">
+            <div class="reference-block references">
               <div class="field-label-row">
                 <label for="imageInput">参考图</label>
-                <span>PNG、JPEG、WebP</span>
+                <output id="referenceCount" aria-label="已选参考图张数" aria-live="polite">0 / 10</output>
               </div>
-
               <label class="upload-zone" id="uploadZone" for="imageInput">
-                <input
-                  id="imageInput"
-                  name="image"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                />
-                <span class="upload-icon" aria-hidden="true">
-                  <i data-lucide="image-plus"></i>
-                </span>
+                <input id="imageInput" name="image" type="file" multiple accept="image/png,image/jpeg,image/webp" aria-describedby="referenceHint" />
+                <span class="upload-icon" aria-hidden="true"><i data-lucide="image-plus"></i></span>
                 <span class="upload-copy">
-                  <strong>添加参考图</strong>
-                  <span>拖放或选择图片</span>
+                  <strong id="referenceAction">添加参考图</strong>
+                  <span id="referenceHint">最多 10 张，每张不超过 20 MB</span>
                 </span>
               </label>
-
-              <div class="preview-row" id="referencePreview" hidden>
-                <img id="referenceImage" alt="参考图预览" />
-                <div class="preview-copy">
-                  <strong id="referenceName">reference.png</strong>
-                  <span id="referenceMeta">图加文模式</span>
-                </div>
-                <button
-                  class="icon-button"
-                  type="button"
-                  id="clearImageButton"
-                  title="移除参考图"
-                  aria-label="移除参考图"
-                >
-                  <i data-lucide="x"></i>
-                </button>
-              </div>
+              <p id="referenceError" class="reference-error" role="alert" hidden></p>
+              <ul id="referencePreview" class="reference-grid" aria-label="已添加的参考图" hidden></ul>
             </div>
 
             <div class="settings-block">
@@ -752,10 +729,20 @@
             </section>
           </section>
         </div>
+        <dialog class="reference-dialog" id="referenceDialog" aria-labelledby="referenceDialogTitle" aria-describedby="referenceDialogText">
+          <form method="dialog">
+            <h2 id="referenceDialogTitle">压缩参考图副本？</h2>
+            <p id="referenceDialogText"></p>
+            <div class="reference-dialog-actions">
+              <button type="submit" value="cancel" autofocus>取消</button>
+              <button type="submit" value="compress">压缩并生成</button>
+            </div>
+          </form>
+        </dialog>
       </main>
     </div>
 
     <script src="/vendor/lucide.min.js?v=0.468.0"></script>
-    <script src="/app.js?v=20261128-readable-menus" type="module"></script>
+    <script src="/app.js?v=20261201-multi-reference" type="module"></script>
   </body>
 </html>

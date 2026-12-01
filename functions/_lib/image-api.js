@@ -65,7 +65,7 @@ export async function createImage(config, { model, prompt, size, quality, output
   return body;
 }
 
-export async function createImageEdit(config, { image, model, prompt, size, quality, outputFormat }) {
+export async function createImageEdit(config, { references, model, prompt, size, quality, outputFormat }) {
   const form = new FormData();
   form.append("model", model);
   form.append("prompt", prompt);
@@ -74,7 +74,7 @@ export async function createImageEdit(config, { image, model, prompt, size, qual
     form.append("quality", quality);
     form.append("output_format", outputFormat);
   }
-  form.append("image[]", image, image.name || "reference.png");
+  for (const image of references) form.append("image[]", image, image.name || "reference.png");
 
   const response = await apiFetch(config, "/v1/images/edits", {
     method: "POST",
@@ -83,7 +83,11 @@ export async function createImageEdit(config, { image, model, prompt, size, qual
 
   const body = await readJson(response);
   if (!response.ok) {
-    throw createApiError(response, body, "Image-plus-text request failed.");
+    const error = createApiError(response, body, "图加文请求失败。");
+    if (references.length > 1 && [400, 413, 422].includes(error.status)) {
+      error.message = `供应商未接受这次 ${references.length} 张参考图的请求。${error.message}`;
+    }
+    throw error;
   }
 
   return body;

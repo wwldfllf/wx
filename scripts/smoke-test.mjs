@@ -36,7 +36,7 @@ const checks = {
   hasStudioScene: home.includes('id="studioExperience"'),
   hasNoApiKeyInput: !home.includes('id="apiKey"') && !home.includes('name="api_key"'),
   hasPrompt: home.includes('id="prompt"'),
-  hasUpload: home.includes('id="imageInput"'),
+  hasUpload: home.includes('id="imageInput" name="image" type="file" multiple') && home.includes('id="referencePreview"'),
   hasResultStage: home.includes('id="resultStage"'),
   hasCustomSizeMenu:
     home.includes('id="sizeMenuButton"') &&
@@ -52,9 +52,9 @@ const checks = {
   hasThemePicker: (home.match(/data-theme-picker/g) || []).length === 2 && editorial.includes('data-theme="dark"'),
   hasStarterCases: (home.match(/data-prompt-preset=/g) || []).length >= 6,
   hasVersionedAssets:
-    home.includes("app.js?v=20261128-readable-menus") &&
+    home.includes("app.js?v=20261201-multi-reference") &&
     home.includes("styles.css?v=20261127-studio-motion") &&
-    home.includes("editorial.css?v=20261128-readable-menus") &&
+    home.includes("editorial.css?v=20261201-multi-reference") &&
     !home.includes("welcome-scene.js"),
   hasMobileLayout: styles.includes("@media (max-width: 560px)"),
   hasQuietTheme: editorial.includes("--atelier-display") && editorial.includes("prefers-reduced-motion: reduce") && editorial.includes('[data-theme="dark"]'),

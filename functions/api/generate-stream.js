@@ -1,5 +1,5 @@
 import { assertConfigured, getConfig, json } from "../_lib/image-api.js";
-import { generateFromFormData } from "../_lib/generate-handler.js";
+import { generateFromFormData, readGenerationForm } from "../_lib/generate-handler.js";
 
 const HEARTBEAT_MS = 8000;
 
@@ -10,9 +10,9 @@ export async function onRequestPost({ request, env }) {
 
   let formData;
   try {
-    formData = await request.formData();
-  } catch {
-    return json({ error: "无法读取生成表单。" }, { status: 400 });
+    formData = await readGenerationForm(request);
+  } catch (error) {
+    return json({ error: error.message }, { status: error.status || 400 });
   }
 
   const encoder = new TextEncoder();

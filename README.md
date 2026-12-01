@@ -10,6 +10,12 @@ Cloudflare Pages image workspace with text-to-image and reference-image editing.
 - The former provider/model remain on a compatible three-size profile while changing production secrets. The capabilities endpoint advertises the configured profile, not a live probe on every page load.
 - Light, dark and system theme preferences apply to both the homepage and studio and are stored in the browser.
 
+## Reference images
+
+The studio accepts up to 10 PNG, JPEG, or WebP images, at most 20 MiB each. You can choose, drop or paste images in more than one batch and remove them individually. The server forwards them in order as repeated `image[]` fields in one edit request; text-only generation still uses the generation endpoint. It does not fall back to a single image if the provider rejects a batch.
+
+Batches up to 24 MiB are sent unchanged. Larger batches require confirmation to make smaller upload copies in the browser within that transfer budget. Local originals are not modified. A raw API upload above the transfer budget returns `413`.
+
 ## Cloudflare Pages production deployment
 
 Connect the GitHub repository to a Pages project and select `main` as the production branch. Use these build settings:
