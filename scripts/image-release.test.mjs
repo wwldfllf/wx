@@ -3,6 +3,7 @@ import { once } from "node:events";
 import http from "node:http";
 import { Server } from "node:net";
 import { test } from "node:test";
+import { readGenerationForm } from "../functions/_lib/generate-handler.js";
 
 const captured = [];
 const fixture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=";
@@ -14,6 +15,28 @@ const form = (fields) => {
   }
   return body;
 };
+
+for (const count of [0, 10]) {
+  test(`browser multipart preserves a mixed-case boundary with ${count} references`, async () => {
+    const boundary = "----WebKitFormBoundaryY5g0Kj4UT9vB3Qax";
+    const parts = [`--${boundary}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\n纸上花园\r\n`];
+    for (let i = 0; i < count; i++) {
+      parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${i}.png"\r\n`,
+        "Content-Type: image/png\r\n\r\n", Buffer.from(fixture, "base64"), "\r\n");
+    }
+    parts.push(`--${boundary}--\r\n`);
+    const data = await readGenerationForm(new Request("https://studio.example/api/generate-stream", {
+      method: "POST", headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` }, body: new Blob(parts)
+    }));
+    assert.equal(data.get("prompt"), "纸上花园");
+    const files = data.getAll("image");
+    assert.equal(files.length, count);
+    for (const [index, file] of files.entries()) {
+      assert.equal(file.name, `${index}.png`);
+      assert.deepEqual(Buffer.from(await file.arrayBuffer()), Buffer.from(fixture, "base64"));
+    }
+  });
+}
 
 test("image release preserves parameters and preview formats, and keeps video closed", async () => {
   const upstream = http.createServer(async (req, res) => {

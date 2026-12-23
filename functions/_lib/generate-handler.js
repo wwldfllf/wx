@@ -23,9 +23,10 @@ export async function readGenerationForm(request) {
       if (bytes > MAX_GENERATION_BODY_BYTES) throw oversized();
       chunks.push(value);
     }
-    const payload = new Blob(chunks, { type });
+    // Blob.type lowercases its value, but browser multipart boundaries are case-sensitive.
+    const payload = new Blob(chunks);
     chunks.length = 0;
-    return await new Response(payload).formData();
+    return await new Response(payload, { headers: { "Content-Type": type } }).formData();
   } catch (error) {
     if (error.status === 413) {
       void reader.cancel().catch(() => {});
